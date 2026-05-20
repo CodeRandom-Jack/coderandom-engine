@@ -1,12 +1,22 @@
 import Phaser from "phaser";
-import { createCodeRandomGame, createLifecycleBus, createLogger, engineInfo } from "@coderandom-engine/runtime";
+import {
+  createCodeRandomGame,
+  createLifecycleBus,
+  createLogger,
+  engineInfo,
+  normalizeSceneData,
+  renderCodeRandomScene,
+  type CodeRandomSceneData
+} from "@coderandom-engine/runtime";
 import { createEngineSdk } from "@coderandom-engine/sdk";
 import manifest from "../game.crmanifest.json";
+import defaultScene from "./scene/default-scene.json";
 import "./styles.css";
 
 const logger = createLogger("hello-world");
 const lifecycle = createLifecycleBus();
 const sdk = createEngineSdk({ storageKey: "coderandom-engine-hello-world", playerName: "Launcher Pilot" });
+const activeSceneData = loadSceneData();
 
 type CursorSet = Phaser.Types.Input.Keyboard.CursorKeys & {
   w: Phaser.Input.Keyboard.Key;
@@ -66,9 +76,9 @@ class MainScene extends Phaser.Scene {
     }) as CursorSet;
 
     this.input.on("pointerdown", () => this.addScore(25, "Pointer pulse added 25 score."));
-    this.refreshHud("Runtime ready. Arrow keys/WASD move the orb.");
+    this.refreshHud(`Runtime ready. Loaded "${activeSceneData.name}" from scene JSON.`);
     this.refreshLeaderboard();
-    lifecycle.emit("ready", { title: manifest.title });
+    lifecycle.emit("ready", { title: manifest.title, sceneName: activeSceneData.name });
   }
 
   update(_time: number, delta: number): void {
@@ -105,10 +115,9 @@ class MainScene extends Phaser.Scene {
   }
 
   private addBackground(): void {
-    const graphics = this.add.graphics();
-    graphics.fillGradientStyle(0x071019, 0x102d42, 0x111426, 0x071019, 1);
-    graphics.fillRect(0, 0, 1280, 720);
+    renderCodeRandomScene(this, activeSceneData);
 
+    const graphics = this.add.graphics();
     for (let i = 0; i < 48; i += 1) {
       const x = Phaser.Math.Between(40, 1240);
       const y = Phaser.Math.Between(40, 680);
@@ -116,19 +125,6 @@ class MainScene extends Phaser.Scene {
       graphics.fillStyle(0x77ffd8, alpha);
       graphics.fillCircle(x, y, Phaser.Math.Between(1, 3));
     }
-
-    this.add.text(44, 42, "Hello from CodeRandom Engine", {
-      color: "#e8f4ff",
-      fontFamily: "Bahnschrift, Segoe UI, sans-serif",
-      fontSize: "42px",
-      fontStyle: "700"
-    });
-
-    this.add.text(48, 96, `${manifest.title} • ${engineInfo.version}`, {
-      color: "#77ffd8",
-      fontFamily: "Bahnschrift, Segoe UI, sans-serif",
-      fontSize: "18px"
-    });
   }
 
   private createPlayerTexture(): string {
@@ -178,6 +174,20 @@ class MainScene extends Phaser.Scene {
       .map((score) => `<li><span>${score.playerName}</span><strong>${score.score}</strong></li>`)
       .join("");
   }
+}
+
+function loadSceneData(): CodeRandomSceneData {
+  const encodedScene = new URLSearchParams(window.location.search).get("scene");
+
+  if (encodedScene) {
+    try {
+      return normalizeSceneData(JSON.parse(window.atob(encodedScene)) as Partial<CodeRandomSceneData>);
+    } catch (error) {
+      logger.warn("Failed to load scene from URL, falling back to bundled scene.", error);
+    }
+  }
+
+  return normalizeSceneData(defaultScene as Partial<CodeRandomSceneData>);
 }
 
 createCodeRandomGame({

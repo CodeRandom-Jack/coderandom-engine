@@ -1,7 +1,17 @@
-import { engineInfo, type GameManifest, validateManifest } from "@coderandom-engine/runtime";
+import Phaser from "phaser";
+import {
+  engineInfo,
+  normalizeSceneData,
+  renderCodeRandomScene,
+  type CodeRandomSceneData,
+  type CodeRandomSceneObject,
+  type CodeRandomSceneObjectType,
+  type GameManifest
+} from "@coderandom-engine/runtime";
 import { createEngineSdk } from "@coderandom-engine/sdk";
 import registry from "./data/registry.json";
 import helloManifest from "../../../games/hello-world/game.crmanifest.json";
+import bundledHelloScene from "../../../games/hello-world/src/scene/default-scene.json";
 import "./styles.css";
 
 type Mode = "play" | "editor";
@@ -14,38 +24,56 @@ type RegistryEntry = {
   lastPlayedAt: string | null;
 };
 
-type EditableManifest = GameManifest & { featuresText: string; targetsText: string };
+type EditableSceneField = keyof Pick<CodeRandomSceneData, "name" | "width" | "height" | "backgroundColor">;
+type EditableObjectField = keyof Pick<
+  CodeRandomSceneObject,
+  "name" | "x" | "y" | "width" | "height" | "radius" | "rotation" | "fill" | "text" | "fontSize" | "alpha"
+>;
 
+const sceneStorageKey = "coderandom-engine-editor-scene";
 const sdk = createEngineSdk({ storageKey: "coderandom-engine-launcher" });
 const manifests: GameManifest[] = [helloManifest as GameManifest];
 const entries = registry as RegistryEntry[];
+
+let editorGame: Phaser.Game | null = null;
 
 const state = {
   mode: "play" as Mode,
   launchState: "library" as LaunchState,
   selectedGameId: "hello-world",
+  selectedObjectId: "title",
   statusMessage: "Launcher ready. Start the Hello World dev server, then launch from Play Mode.",
-  editorMessage: "Select a project to inspect the manifest.",
-  manifestDraft: toEditableManifest(manifests[0])
+  editorMessage: "Scene editor ready.",
+  scene: loadInitialScene(),
+  jsonDraft: ""
 };
 
-function toEditableManifest(manifest: GameManifest): EditableManifest {
-  return {
-    ...manifest,
-    features: { ...manifest.features },
-    targets: [...manifest.targets],
-    targetsText: manifest.targets.join(", "),
-    featuresText: JSON.stringify(manifest.features, null, 2)
-  };
+state.jsonDraft = stringifyScene(state.scene);
+
+function loadInitialScene(): CodeRandomSceneData {
+  const savedScene = localStorage.getItem(sceneStorageKey);
+
+  if (savedScene) {
+    try {
+      return normalizeSceneData(JSON.parse(savedScene) as Partial<CodeRandomSceneData>);
+    } catch {
+      localStorage.removeItem(sceneStorageKey);
+    }
+  }
+
+  return normalizeSceneData(bundledHelloScene as Partial<CodeRandomSceneData>);
 }
 
 function getSelectedManifest(): GameManifest {
   return manifests.find((manifest) => manifest.id === state.selectedGameId) ?? manifests[0];
 }
 
+function getSelectedObject(): CodeRandomSceneObject | undefined {
+  return state.scene.objects.find((object) => object.id === state.selectedObjectId);
+}
+
 function appTemplate(): string {
   const selected = getSelectedManifest();
-  const validation = validateManifest(editorDraftToManifest());
   const leaderboard = sdk.leaderboards.getTopScores(selected.id, "main");
 
   return `
@@ -63,13 +91,13 @@ function appTemplate(): string {
         <section class="status-panel" aria-label="Engine status">
           ${statusRow("Installed games", entries.length.toString())}
           ${statusRow("Local projects", manifests.length.toString())}
-          ${statusRow("Mock API", "online")}
+          ${statusRow("Scene objects", state.scene.objects.length.toString())}
           ${statusRow("Runtime", engineInfo.version)}
         </section>
-        <p class="small-note">Desktop wrapper target: .NET WPF + WebView2 first, Electron/Avalonia later.</p>
+        <p class="small-note">Editor v1 edits lightweight scene JSON and previews it through Phaser.</p>
       </aside>
       <section class="workspace">
-        ${state.mode === "play" ? playModeTemplate(selected, leaderboard) : editorModeTemplate(validation)}
+        ${state.mode === "play" ? playModeTemplate(selected, leaderboard) : editorModeTemplate()}
       </section>
     </main>
   `;
@@ -80,40 +108,17 @@ function statusRow(label: string, value: string): string {
 }
 
 function playModeTemplate(manifest: GameManifest, leaderboard: ReturnType<typeof sdk.leaderboards.getTopScores>): string {
-  const card = `
-    <article class="game-card selected">
-      <div>
-        <p class="eyebrow">Installed game</p>
-        <h2>${manifest.title}</h2>
-        <p>${manifest.description}</p>
-      </div>
-      <dl class="meta-grid">
-        ${meta("Author", manifest.author)}
-        ${meta("Version", manifest.version)}
-        ${meta("Engine", manifest.engineVersion)}
-        ${meta("Targets", manifest.targets.join(", "))}
-      </dl>
-      <div class="pill-row">
-        ${Object.entries(manifest.features).map(([feature, enabled]) => `<span class="pill ${enabled ? "on" : ""}">${feature}: ${enabled ? "on" : "off"}</span>`).join("")}
-      </div>
-      <div class="button-row">
-        <button class="primary" data-action="launch">Launch Game</button>
-        <button data-action="open-folder">Open Game Folder</button>
-      </div>
-    </article>
-  `;
-
+  const sceneParam = encodeSceneForUrl(state.scene);
   const player = state.launchState === "running"
     ? `
       <div class="player-frame">
-        <iframe title="Hello World game preview" src="http://127.0.0.1:5174"></iframe>
+        <iframe title="Hello World game preview" src="http://127.0.0.1:5174/?scene=${sceneParam}"></iframe>
       </div>
     `
     : `
       <div class="preview-empty">
-        <span class="orb"></span>
         <h3>Game preview dock</h3>
-        <p>Run <code>npm run dev:hello</code>, then launch the game here. Phaser loads through Vite, not <code>file://</code>.</p>
+        <p>Run <code>npm run dev:hello</code>, then launch the game here. The iframe receives the current editor scene JSON.</p>
       </div>
     `;
 
@@ -123,10 +128,31 @@ function playModeTemplate(manifest: GameManifest, leaderboard: ReturnType<typeof
         <p class="eyebrow">Play Mode</p>
         <h2>Library and game preview</h2>
       </div>
-      <span class="status-chip">${state.statusMessage}</span>
+      <span class="status-chip">${escapeHtml(state.statusMessage)}</span>
     </header>
     <div class="play-grid">
-      <section>${card}</section>
+      <section>
+        <article class="game-card selected">
+          <div>
+            <p class="eyebrow">Installed game</p>
+            <h2>${escapeHtml(manifest.title)}</h2>
+            <p>${escapeHtml(manifest.description)}</p>
+          </div>
+          <dl class="meta-grid">
+            ${meta("Author", manifest.author)}
+            ${meta("Version", manifest.version)}
+            ${meta("Engine", manifest.engineVersion)}
+            ${meta("Targets", manifest.targets.join(", "))}
+          </dl>
+          <div class="pill-row">
+            ${Object.entries(manifest.features).map(([feature, enabled]) => `<span class="pill ${enabled ? "on" : ""}">${feature}: ${enabled ? "on" : "off"}</span>`).join("")}
+          </div>
+          <div class="button-row">
+            <button class="primary" data-action="launch">Launch Game</button>
+            <button data-action="mode" data-mode="editor">Edit Scene</button>
+          </div>
+        </article>
+      </section>
       <section class="panel">
         <div class="panel-head">
           <h3>Player</h3>
@@ -139,114 +165,122 @@ function playModeTemplate(manifest: GameManifest, leaderboard: ReturnType<typeof
       </section>
       <section class="panel leaderboard">
         <h3>Mock leaderboard</h3>
-        <ol>${leaderboard.map((score) => `<li><span>${score.playerName}</span><strong>${score.score}</strong></li>`).join("") || "<li><span>No scores yet</span><strong>0</strong></li>"}</ol>
+        <ol>${leaderboard.map((score) => `<li><span>${escapeHtml(score.playerName)}</span><strong>${score.score}</strong></li>`).join("") || "<li><span>No scores yet</span><strong>0</strong></li>"}</ol>
       </section>
     </div>
   `;
 }
 
-function editorModeTemplate(validation: ReturnType<typeof validateManifest>): string {
-  const draft = state.manifestDraft;
+function editorModeTemplate(): string {
+  const selectedObject = getSelectedObject();
+  const sceneIssues = validateScene(state.scene);
+
   return `
     <header class="workspace-header">
       <div>
         <p class="eyebrow">Editor Mode</p>
-        <h2>Project dashboard and manifest tools</h2>
+        <h2>Scene editor</h2>
       </div>
-      <span class="status-chip">${state.editorMessage}</span>
+      <span class="status-chip">${escapeHtml(state.editorMessage)}</span>
     </header>
     <div class="editor-grid">
       <section class="panel project-list">
-        <h3>Local projects</h3>
-        ${manifests.map((manifest) => `
-          <button class="project-button ${manifest.id === state.selectedGameId ? "active" : ""}" data-action="select-project" data-id="${manifest.id}">
-            <strong>${manifest.title}</strong>
-            <span>${manifest.slug}</span>
-          </button>
-        `).join("")}
+        <div class="panel-head compact-head">
+          <h3>Hierarchy</h3>
+          <span class="${sceneIssues.length === 0 ? "valid" : "invalid"}">${sceneIssues.length === 0 ? "Valid" : `${sceneIssues.length} issue(s)`}</span>
+        </div>
+        <div class="scene-fields">
+          ${sceneField("name", "Scene", state.scene.name)}
+          ${sceneField("width", "Width", String(state.scene.width), "number")}
+          ${sceneField("height", "Height", String(state.scene.height), "number")}
+          ${sceneField("backgroundColor", "Background", state.scene.backgroundColor, "color")}
+        </div>
+        <div class="button-grid">
+          <button data-action="add-object" data-type="rectangle">Rectangle</button>
+          <button data-action="add-object" data-type="circle">Circle</button>
+          <button data-action="add-object" data-type="text">Text</button>
+        </div>
+        <div class="object-list">
+          ${state.scene.objects.map((object) => `
+            <button class="project-button ${object.id === state.selectedObjectId ? "active" : ""}" data-action="select-object" data-id="${object.id}">
+              <strong>${escapeHtml(object.name)}</strong>
+              <span>${object.type} at ${Math.round(object.x)}, ${Math.round(object.y)}</span>
+            </button>
+          `).join("")}
+        </div>
       </section>
-      <section class="panel manifest-panel">
-        <div class="panel-head">
-          <h3>Manifest editor</h3>
-          <span class="${validation.ok ? "valid" : "invalid"}">${validation.ok ? "Valid" : `${validation.errors.length} issue(s)`}</span>
+      <section class="panel canvas-panel">
+        <div class="panel-head compact-head">
+          <h3>Phaser Preview</h3>
+          <div class="button-row compact">
+            <button data-action="nudge" data-x="-8" data-y="0" aria-label="Move selected left">Left</button>
+            <button data-action="nudge" data-x="8" data-y="0" aria-label="Move selected right">Right</button>
+            <button data-action="nudge" data-x="0" data-y="-8" aria-label="Move selected up">Up</button>
+            <button data-action="nudge" data-x="0" data-y="8" aria-label="Move selected down">Down</button>
+          </div>
         </div>
-        <form id="manifest-form">
-          ${field("id", "ID", draft.id)}
-          ${field("title", "Title", draft.title)}
-          ${field("slug", "Slug", draft.slug)}
-          ${textarea("description", "Description", draft.description)}
-          ${field("author", "Author", draft.author)}
-          ${field("version", "Version", draft.version)}
-          ${field("engineVersion", "Engine Version", draft.engineVersion)}
-          ${field("width", "Width", String(draft.width), "number")}
-          ${field("height", "Height", String(draft.height), "number")}
-          ${field("entry", "Entry", draft.entry)}
-          ${field("targetsText", "Targets", draft.targetsText)}
-          ${textarea("featuresText", "Features JSON", draft.featuresText)}
-        </form>
+        <div id="editor-preview" class="editor-preview" aria-label="Interactive Phaser scene preview"></div>
       </section>
-      <section class="panel action-panel">
-        <h3>Actions</h3>
-        <div class="stack">
-          <button class="primary" data-action="preview">Preview</button>
-          <button data-action="build-web">Build Web</button>
-          <button data-action="validate">Validate Manifest</button>
-          <button data-action="open-folder">Open Project Folder</button>
-          <button data-action="mock-publish">Mock Publish</button>
+      <section class="panel inspector-panel">
+        <div class="panel-head compact-head">
+          <h3>Inspector</h3>
+          ${selectedObject ? `<button data-action="delete-object">Delete</button>` : ""}
         </div>
-        <div class="export-box">
-          <h4>Export placeholder</h4>
-          <p>Web export target: <code>games/hello-world/dist/</code></p>
-          <p>Planned desktop export: <code>.crgame</code> package and standalone wrapper.</p>
+        ${selectedObject ? inspectorTemplate(selectedObject) : `<p class="muted">Select an object in the hierarchy or preview.</p>`}
+      </section>
+      <section class="panel json-panel">
+        <div class="panel-head compact-head">
+          <h3>Scene JSON</h3>
+          <div class="button-row compact">
+            <button data-action="save-scene">Save</button>
+            <button data-action="load-scene">Load</button>
+            <button data-action="reset-scene">Reset</button>
+            <button data-action="preview-game">Preview Game</button>
+          </div>
         </div>
-        <div class="publish-box">
-          <h4>Mock publish</h4>
-          <p>Future API: <code>https://engine.coderandom.com/api</code></p>
-          <p>First hosted service target: leaderboards.</p>
-        </div>
+        <textarea id="scene-json" aria-label="Scene JSON">${escapeHtml(state.jsonDraft)}</textarea>
         <ul class="validation-list">
-          ${validation.errors.map((error) => `<li>${error}</li>`).join("") || "<li>Manifest passes MVP validation.</li>"}
+          ${sceneIssues.map((issue) => `<li>${escapeHtml(issue)}</li>`).join("") || "<li>Scene JSON passes v1 validation.</li>"}
         </ul>
       </section>
     </div>
   `;
 }
 
+function inspectorTemplate(object: CodeRandomSceneObject): string {
+  const sizeFields = object.type === "circle"
+    ? objectField("radius", "Radius", String(object.radius ?? 36), "number")
+    : objectField("width", "Width", String(object.width ?? 96), "number") + objectField("height", "Height", String(object.height ?? 64), "number");
+  const textFields = object.type === "text"
+    ? objectField("text", "Text", object.text ?? "") + objectField("fontSize", "Font Size", String(object.fontSize ?? 32), "number")
+    : "";
+
+  return `
+    <form id="inspector-form" class="inspector-form">
+      ${objectField("name", "Name", object.name)}
+      <label><span>Type</span><input value="${object.type}" disabled /></label>
+      ${objectField("x", "X", String(Math.round(object.x)), "number")}
+      ${objectField("y", "Y", String(Math.round(object.y)), "number")}
+      ${sizeFields}
+      ${objectField("rotation", "Rotation", String(object.rotation ?? 0), "number")}
+      ${objectField("fill", "Fill", object.fill ?? "#77ffd8", "color")}
+      ${objectField("alpha", "Alpha", String(object.alpha ?? 1), "number", "0.05")}
+      ${textFields}
+    </form>
+  `;
+}
+
 function meta(label: string, value: string): string {
-  return `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  return `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`;
 }
 
-function field(name: keyof EditableManifest, label: string, value: string, type = "text"): string {
-  return `<label><span>${label}</span><input name="${name}" type="${type}" value="${escapeAttr(value)}" /></label>`;
+function sceneField(name: EditableSceneField, label: string, value: string, type = "text"): string {
+  return `<label><span>${label}</span><input name="${name}" type="${type}" value="${escapeAttr(value)}" data-scene-field /></label>`;
 }
 
-function textarea(name: keyof EditableManifest, label: string, value: string): string {
-  return `<label class="wide"><span>${label}</span><textarea name="${name}" rows="4">${escapeHtml(value)}</textarea></label>`;
-}
-
-function escapeAttr(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
-}
-
-function escapeHtml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
-
-function editorDraftToManifest(): GameManifest {
-  let features: GameManifest["features"];
-  try {
-    features = JSON.parse(state.manifestDraft.featuresText) as GameManifest["features"];
-  } catch {
-    features = {} as GameManifest["features"];
-  }
-
-  return {
-    ...state.manifestDraft,
-    width: Number(state.manifestDraft.width),
-    height: Number(state.manifestDraft.height),
-    targets: state.manifestDraft.targetsText.split(",").map((target) => target.trim()).filter(Boolean),
-    features
-  };
+function objectField(name: EditableObjectField, label: string, value: string, type = "text", step = "1"): string {
+  const stepAttr = type === "number" ? ` step="${step}"` : "";
+  return `<label><span>${label}</span><input name="${name}" type="${type}" value="${escapeAttr(value)}"${stepAttr} data-object-field /></label>`;
 }
 
 function bindEvents(): void {
@@ -254,11 +288,16 @@ function bindEvents(): void {
     element.addEventListener("click", () => handleAction(element.dataset.action ?? "", element));
   });
 
-  document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("#manifest-form input, #manifest-form textarea").forEach((input) => {
-    input.addEventListener("input", () => {
-      const key = input.name as keyof EditableManifest;
-      state.manifestDraft = { ...state.manifestDraft, [key]: input.value };
-    });
+  document.querySelectorAll<HTMLInputElement>("[data-scene-field]").forEach((input) => {
+    input.addEventListener("input", () => updateSceneField(input));
+  });
+
+  document.querySelectorAll<HTMLInputElement>("[data-object-field]").forEach((input) => {
+    input.addEventListener("input", () => updateObjectField(input));
+  });
+
+  document.querySelector<HTMLTextAreaElement>("#scene-json")?.addEventListener("input", (event) => {
+    state.jsonDraft = (event.currentTarget as HTMLTextAreaElement).value;
   });
 }
 
@@ -267,10 +306,10 @@ function handleAction(action: string, element: HTMLElement): void {
     state.mode = element.dataset.mode as Mode;
   }
 
-  if (action === "launch" || action === "preview") {
+  if (action === "launch" || action === "preview-game") {
     state.mode = "play";
     state.launchState = "running";
-    state.statusMessage = "Launching Hello World at http://127.0.0.1:5174.";
+    state.statusMessage = `Launching Hello World with "${state.scene.name}" at http://127.0.0.1:5174.`;
   }
 
   if (action === "restart") {
@@ -278,7 +317,7 @@ function handleAction(action: string, element: HTMLElement): void {
     render();
     window.setTimeout(() => {
       state.launchState = "running";
-      state.statusMessage = "Restarted game preview iframe.";
+      state.statusMessage = "Restarted game preview iframe with the current scene.";
       render();
     }, 60);
     return;
@@ -289,31 +328,274 @@ function handleAction(action: string, element: HTMLElement): void {
     state.statusMessage = "Returned to the library.";
   }
 
-  if (action === "open-folder") {
-    state.editorMessage = "Open folder is documented for the future desktop wrapper. Current path: games/hello-world.";
-    state.statusMessage = "Open folder would target games/hello-world in a native wrapper.";
+  if (action === "add-object") {
+    addObject((element.dataset.type ?? "rectangle") as CodeRandomSceneObjectType);
   }
 
-  if (action === "select-project") {
-    state.selectedGameId = element.dataset.id ?? state.selectedGameId;
-    state.manifestDraft = toEditableManifest(getSelectedManifest());
-    state.editorMessage = `Selected ${state.manifestDraft.title}.`;
+  if (action === "select-object") {
+    state.selectedObjectId = element.dataset.id ?? state.selectedObjectId;
   }
 
-  if (action === "build-web") {
-    state.editorMessage = "Build Web would run: npm run build:hello";
+  if (action === "delete-object") {
+    deleteSelectedObject();
   }
 
-  if (action === "validate") {
-    const result = validateManifest(editorDraftToManifest());
-    state.editorMessage = result.ok ? "Manifest is valid." : `Manifest needs attention: ${result.errors[0]}`;
+  if (action === "nudge") {
+    nudgeSelectedObject(Number(element.dataset.x), Number(element.dataset.y));
   }
 
-  if (action === "mock-publish") {
-    state.editorMessage = "Mock publish queued for engine.coderandom.com. No network request was made.";
+  if (action === "save-scene") {
+    saveScene();
+  }
+
+  if (action === "load-scene") {
+    loadSceneFromDraft();
+  }
+
+  if (action === "reset-scene") {
+    state.scene = normalizeSceneData(bundledHelloScene as Partial<CodeRandomSceneData>);
+    state.selectedObjectId = state.scene.objects[0]?.id ?? "";
+    state.jsonDraft = stringifyScene(state.scene);
+    state.editorMessage = "Scene reset to the bundled Hello World JSON.";
   }
 
   render();
+}
+
+function updateSceneField(input: HTMLInputElement): void {
+  const key = input.name as EditableSceneField;
+  const value = input.type === "number" ? Number(input.value) : input.value;
+  state.scene = normalizeSceneData({ ...state.scene, [key]: value });
+  state.jsonDraft = stringifyScene(state.scene);
+  state.editorMessage = "Scene settings updated.";
+  refreshEditorPreview();
+}
+
+function updateObjectField(input: HTMLInputElement): void {
+  const selectedObject = getSelectedObject();
+  if (!selectedObject) {
+    return;
+  }
+
+  const key = input.name as EditableObjectField;
+  const value = input.type === "number" ? Number(input.value) : input.value;
+  updateObject(selectedObject.id, { [key]: value });
+  state.editorMessage = "Object properties updated.";
+  refreshEditorPreview();
+}
+
+function addObject(type: CodeRandomSceneObjectType): void {
+  const count = state.scene.objects.length + 1;
+  const object = normalizeSceneData({
+    ...state.scene,
+    objects: [
+      ...state.scene.objects,
+      {
+        id: `${type}-${Date.now()}`,
+        name: `${capitalize(type)} ${count}`,
+        type,
+        x: 220 + count * 24,
+        y: 180 + count * 24,
+        width: 128,
+        height: 72,
+        radius: 42,
+        fill: type === "text" ? "#e8f4ff" : "#77ffd8",
+        text: "New Text",
+        fontSize: 32,
+        alpha: 1,
+        rotation: 0
+      }
+    ]
+  }).objects.at(-1);
+
+  if (!object) {
+    return;
+  }
+
+  state.scene.objects.push(object);
+  state.selectedObjectId = object.id;
+  state.jsonDraft = stringifyScene(state.scene);
+  state.editorMessage = `Created ${object.name}.`;
+}
+
+function deleteSelectedObject(): void {
+  state.scene.objects = state.scene.objects.filter((object) => object.id !== state.selectedObjectId);
+  state.selectedObjectId = state.scene.objects[0]?.id ?? "";
+  state.jsonDraft = stringifyScene(state.scene);
+  state.editorMessage = "Deleted selected object.";
+}
+
+function nudgeSelectedObject(deltaX: number, deltaY: number): void {
+  const selectedObject = getSelectedObject();
+  if (!selectedObject) {
+    return;
+  }
+
+  updateObject(selectedObject.id, {
+    x: selectedObject.x + (Number.isFinite(deltaX) ? deltaX : 0),
+    y: selectedObject.y + (Number.isFinite(deltaY) ? deltaY : 0)
+  });
+  state.editorMessage = `Moved ${selectedObject.name}.`;
+}
+
+function updateObject(id: string, patch: Partial<CodeRandomSceneObject>): void {
+  state.scene = normalizeSceneData({
+    ...state.scene,
+    objects: state.scene.objects.map((object) => (object.id === id ? { ...object, ...patch } : object))
+  });
+  state.jsonDraft = stringifyScene(state.scene);
+}
+
+function saveScene(): void {
+  localStorage.setItem(sceneStorageKey, stringifyScene(state.scene));
+  downloadJson(`${state.scene.name.toLowerCase().replaceAll(" ", "-")}.crscene.json`, state.scene);
+  state.editorMessage = "Scene saved to browser storage and downloaded as JSON.";
+}
+
+function loadSceneFromDraft(): void {
+  try {
+    state.scene = normalizeSceneData(JSON.parse(state.jsonDraft) as Partial<CodeRandomSceneData>);
+    state.selectedObjectId = state.scene.objects[0]?.id ?? "";
+    state.jsonDraft = stringifyScene(state.scene);
+    state.editorMessage = "Loaded scene JSON into the editor.";
+  } catch {
+    state.editorMessage = "Scene JSON could not be parsed.";
+  }
+}
+
+function validateScene(scene: CodeRandomSceneData): string[] {
+  const errors: string[] = [];
+
+  if (!scene.name.trim()) errors.push("Scene needs a name.");
+  if (scene.width <= 0 || scene.height <= 0) errors.push("Scene size must be positive.");
+  if (scene.objects.length === 0) errors.push("Scene needs at least one object.");
+
+  return errors;
+}
+
+function mountEditorPreview(): void {
+  const parent = document.querySelector<HTMLDivElement>("#editor-preview");
+  if (!parent) {
+    return;
+  }
+
+  editorGame?.destroy(true);
+  editorGame = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent,
+    width: state.scene.width,
+    height: state.scene.height,
+    backgroundColor: state.scene.backgroundColor,
+    scene: [createEditorPreviewScene()],
+    scale: {
+      mode: Phaser.Scale.FIT,
+      autoCenter: Phaser.Scale.CENTER_BOTH
+    }
+  });
+}
+
+function createEditorPreviewScene(): typeof Phaser.Scene {
+  const sceneData = normalizeSceneData(state.scene);
+  const selectedObjectId = state.selectedObjectId;
+  const selectObject = (id: string) => {
+    state.selectedObjectId = id;
+    render();
+  };
+  const moveObject = (id: string, x: number, y: number) => {
+    updateObject(id, { x: Math.round(x), y: Math.round(y) });
+    syncInspectorPosition(id);
+  };
+
+  return class EditorPreviewScene extends Phaser.Scene {
+    create(): void {
+      renderCodeRandomScene(this, sceneData);
+
+      for (const object of sceneData.objects) {
+        const gameObject = this.createInteractiveObject(object);
+        gameObject.on("pointerdown", () => selectObject(object.id));
+        this.input.setDraggable(gameObject);
+
+        if (object.id === selectedObjectId) {
+          this.addSelectionBox(gameObject);
+        }
+      }
+
+      this.input.on("drag", (_pointer: Phaser.Input.Pointer, gameObject: Phaser.GameObjects.GameObject, dragX: number, dragY: number) => {
+        const id = gameObject.getData("objectId") as string | undefined;
+        if (!id) {
+          return;
+        }
+
+        if ("setPosition" in gameObject) {
+          (gameObject as unknown as Phaser.GameObjects.Components.Transform).setPosition(dragX, dragY);
+        }
+
+        moveObject(id, dragX, dragY);
+      });
+    }
+
+    private createInteractiveObject(object: CodeRandomSceneObject): Phaser.GameObjects.GameObject {
+      if (object.type === "circle") {
+        const circle = this.add.circle(object.x, object.y, object.radius ?? 36, colorToNumber(object.fill ?? "#77ffd8"), object.alpha ?? 1);
+        circle.setInteractive({ draggable: true });
+        circle.setData("objectId", object.id);
+        return circle;
+      }
+
+      if (object.type === "text") {
+        const text = this.add.text(object.x, object.y, object.text ?? object.name, {
+          color: object.fill ?? "#e8f4ff",
+          fontFamily: "Bahnschrift, Segoe UI, sans-serif",
+          fontSize: `${object.fontSize ?? 32}px`,
+          fontStyle: "700"
+        });
+        text.setAlpha(object.alpha ?? 1);
+        text.setRotation(Phaser.Math.DegToRad(object.rotation ?? 0));
+        text.setInteractive({ draggable: true });
+        text.setData("objectId", object.id);
+        return text;
+      }
+
+      const rectangle = this.add.rectangle(
+        object.x,
+        object.y,
+        object.width ?? 96,
+        object.height ?? 64,
+        colorToNumber(object.fill ?? "#77ffd8"),
+        object.alpha ?? 1
+      );
+      rectangle.setRotation(Phaser.Math.DegToRad(object.rotation ?? 0));
+      rectangle.setInteractive({ draggable: true });
+      rectangle.setData("objectId", object.id);
+      return rectangle;
+    }
+
+    private addSelectionBox(gameObject: Phaser.GameObjects.GameObject): void {
+      const bounds = (gameObject as unknown as Phaser.GameObjects.Components.GetBounds).getBounds();
+      this.add.rectangle(bounds.centerX, bounds.centerY, bounds.width + 14, bounds.height + 14)
+        .setStrokeStyle(3, 0xffdd66, 1);
+    }
+  };
+}
+
+function syncInspectorPosition(id: string): void {
+  const selectedObject = state.scene.objects.find((object) => object.id === id);
+  if (!selectedObject) {
+    return;
+  }
+
+  document.querySelector<HTMLInputElement>('input[name="x"]')?.setAttribute("value", String(Math.round(selectedObject.x)));
+  document.querySelector<HTMLInputElement>('input[name="y"]')?.setAttribute("value", String(Math.round(selectedObject.y)));
+  const jsonArea = document.querySelector<HTMLTextAreaElement>("#scene-json");
+  if (jsonArea) {
+    jsonArea.value = state.jsonDraft;
+  }
+}
+
+function refreshEditorPreview(): void {
+  if (state.mode === "editor") {
+    window.requestAnimationFrame(() => mountEditorPreview());
+  }
 }
 
 function render(): void {
@@ -322,8 +604,48 @@ function render(): void {
     throw new Error("Missing app root");
   }
 
+  editorGame?.destroy(true);
+  editorGame = null;
   app.innerHTML = appTemplate();
   bindEvents();
+
+  if (state.mode === "editor") {
+    mountEditorPreview();
+  }
+}
+
+function stringifyScene(scene: CodeRandomSceneData): string {
+  return JSON.stringify(scene, null, 2);
+}
+
+function encodeSceneForUrl(scene: CodeRandomSceneData): string {
+  return window.btoa(stringifyScene(scene));
+}
+
+function downloadJson(filename: string, scene: CodeRandomSceneData): void {
+  const blob = new Blob([stringifyScene(scene)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function colorToNumber(value: string): number {
+  return Number.parseInt(value.replace("#", ""), 16);
+}
+
+function capitalize(value: string): string {
+  return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+}
+
+function escapeAttr(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+}
+
+function escapeHtml(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 sdk.leaderboards.submitScore("hello-world", "main", 2400, "MVP Bot");

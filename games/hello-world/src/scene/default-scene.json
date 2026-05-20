@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "name": "Hello World Scene",
+  "width": 1280,
+  "height": 720,
+  "backgroundColor": "#071019",
+  "objects": [
+    {
+      "id": "title",
+      "name": "Title",
+      "type": "text",
+      "x": 44,
+      "y": 42,
+      "fill": "#e8f4ff",
+      "text": "Hello from CodeRandom Engine",
+      "fontSize": 42
+    },
+    {
+      "id": "version-label",
+      "name": "Version Label",
+      "type": "text",
+      "x": 48,
+      "y": 96,
+      "fill": "#77ffd8",
+      "text": "Scene loaded from JSON",
+      "fontSize": 18
+    },
+    {
+      "id": "platform-left",
+      "name": "Left Platform",
+      "type": "rectangle",
+      "x": 248,
+      "y": 512,
+      "width": 280,
+      "height": 42,
+      "fill": "#1f6f8f",
+      "alpha": 0.82
+    },
+    {
+      "id": "platform-right",
+      "name": "Right Platform",
+      "type": "rectangle",
+      "x": 904,
+      "y": 438,
+      "width": 220,
+      "height": 42,
+      "fill": "#7a63ff",
+      "alpha": 0.78
+    },
+    {
+      "id": "marker",
+      "name": "Spawn Marker",
+      "type": "circle",
+      "x": 640,
+      "y": 360,
+      "radius": 38,
+      "fill": "#77ffd8",
+      "alpha": 0.28
+    }
+  ]
+}

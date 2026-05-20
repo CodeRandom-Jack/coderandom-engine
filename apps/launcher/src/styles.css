@@ -29,7 +29,7 @@ textarea {
 button {
   cursor: pointer;
   border: 1px solid rgba(137, 210, 255, 0.22);
-  border-radius: 14px;
+  border-radius: 8px;
   color: #e8f4ff;
   background: rgba(255, 255, 255, 0.06);
   padding: 0.75rem 1rem;
@@ -119,8 +119,8 @@ h1 {
 .panel,
 .game-card {
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 24px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.045));
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.088), rgba(255, 255, 255, 0.042));
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
 }
 
@@ -188,7 +188,7 @@ h1 {
 }
 
 .meta-grid div {
-  border-radius: 14px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.22);
   padding: 0.75rem;
 }
@@ -264,14 +264,6 @@ iframe {
   padding: 2rem;
 }
 
-.orb {
-  width: 92px;
-  height: 92px;
-  border-radius: 999px;
-  background: radial-gradient(circle, #77ffd8, #3a7dff 50%, rgba(118, 77, 255, 0.15));
-  box-shadow: 0 0 40px rgba(119, 255, 216, 0.36);
-}
-
 .leaderboard {
   grid-column: 2;
 }
@@ -293,7 +285,7 @@ iframe {
 
 .editor-grid {
   display: grid;
-  grid-template-columns: 260px minmax(320px, 1fr) 340px;
+  grid-template-columns: 280px minmax(420px, 1fr) 340px;
   gap: 1rem;
 }
 
@@ -303,13 +295,18 @@ iframe {
   gap: 0.8rem;
 }
 
+.compact-head {
+  margin-bottom: 1rem;
+}
+
 .project-button {
   display: grid;
   gap: 0.3rem;
   text-align: left;
 }
 
-form {
+.scene-fields,
+.inspector-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.9rem;
@@ -328,7 +325,7 @@ input,
 textarea {
   width: 100%;
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 12px;
+  border-radius: 8px;
   color: #e8f4ff;
   background: rgba(0, 0, 0, 0.24);
   padding: 0.75rem;
@@ -355,7 +352,7 @@ textarea {
 .publish-box,
 .validation-list {
   margin-top: 1rem;
-  border-radius: 16px;
+  border-radius: 8px;
   background: rgba(0, 0, 0, 0.22);
   padding: 1rem;
 }
@@ -363,6 +360,68 @@ textarea {
 .validation-list {
   color: #c4d6e3;
   line-height: 1.5;
+}
+
+.button-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.button-grid button,
+.button-row.compact button {
+  min-height: 40px;
+  padding: 0.55rem 0.65rem;
+}
+
+.object-list {
+  display: grid;
+  gap: 0.65rem;
+  max-height: 42vh;
+  overflow: auto;
+  padding-right: 0.25rem;
+}
+
+.canvas-panel {
+  min-width: 0;
+}
+
+.editor-preview {
+  min-height: 520px;
+  overflow: hidden;
+  border: 1px solid rgba(119, 255, 216, 0.26);
+  border-radius: 8px;
+  background: #05080d;
+  aspect-ratio: 16 / 9;
+}
+
+.editor-preview canvas {
+  display: block;
+  max-width: 100%;
+}
+
+.inspector-panel {
+  align-content: start;
+}
+
+.inspector-form label:first-child {
+  grid-column: 1 / -1;
+}
+
+.json-panel {
+  grid-column: 1 / -1;
+}
+
+#scene-json {
+  min-height: 260px;
+  resize: vertical;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.muted {
+  color: #9eb8cb;
 }
 
 @media (max-width: 1100px) {
@@ -395,7 +454,13 @@ textarea {
   }
 
   form,
+  .scene-fields,
+  .inspector-form,
   .meta-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .button-grid {
     grid-template-columns: 1fr;
   }
 }
