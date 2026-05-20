@@ -64,7 +64,7 @@ export type CodeRandomSceneObject = {
 };
 
 export type CodeRandomSceneData = {
-  version: 1;
+  schemaVersion: 1;
   name: string;
   width: number;
   height: number;
@@ -112,7 +112,7 @@ export function createCodeRandomGame(options: CodeRandomGameOptions): Phaser.Gam
 
 export function createDefaultSceneData(width = 1280, height = 720): CodeRandomSceneData {
   return {
-    version: 1,
+    schemaVersion: 1,
     name: "Untitled Scene",
     width,
     height,
@@ -126,7 +126,7 @@ export function normalizeSceneData(scene: Partial<CodeRandomSceneData> | null | 
   const incomingObjects = Array.isArray(scene?.objects) ? scene.objects : [];
 
   return {
-    version: 1,
+    schemaVersion: 1,
     name: typeof scene?.name === "string" && scene.name.trim() ? scene.name : fallback.name,
     width: toPositiveNumber(scene?.width, fallback.width),
     height: toPositiveNumber(scene?.height, fallback.height),
