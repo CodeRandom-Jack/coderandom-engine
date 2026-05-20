@@ -1,0 +1,8 @@
+[
+  {
+    "manifestPath": "../../../../games/hello-world/game.crmanifest.json",
+    "installPath": "../../../../games/hello-world",
+    "status": "installed",
+    "lastPlayedAt": null
+  }
+]

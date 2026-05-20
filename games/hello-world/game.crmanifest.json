@@ -1,0 +1,19 @@
+{
+  "id": "hello-world",
+  "title": "Hello World",
+  "slug": "hello-world",
+  "description": "A tiny Phaser game proving the CodeRandom Engine MVP.",
+  "author": "CodeRandom",
+  "version": "0.1.0",
+  "engineVersion": "0.1.0-mvp",
+  "width": 1280,
+  "height": 720,
+  "entry": "src/main.ts",
+  "targets": ["launcher", "web", "desktop"],
+  "features": {
+    "leaderboards": true,
+    "cloudSaves": false,
+    "achievements": false,
+    "stats": true
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "coderandom-engine",
+  "version": "0.1.0-mvp",
+  "private": true,
+  "description": "A Phaser-powered game launcher, editor, and export prototype for web-first indie games.",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "games/*"
+  ],
+  "scripts": {
+    "dev:launcher": "npm --workspace @coderandom-engine/launcher run dev",
+    "build:launcher": "npm --workspace @coderandom-engine/launcher run build",
+    "dev:game": "npm run dev:hello",
+    "build:game": "npm run build:hello",
+    "dev:hello": "npm --workspace @coderandom-engine/hello-world run dev",
+    "build:hello": "npm --workspace @coderandom-engine/hello-world run build",
+    "check": "npm run typecheck && npm run build:launcher && npm run build:hello",
+    "typecheck": "npm --workspaces --if-present run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  },
+  "dependencies": {
+    "phaser": "^3.90.0"
+  }
+}
