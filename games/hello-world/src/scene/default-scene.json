@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "schemaVersion": 1,
   "name": "Hello World Scene",
   "width": 1280,
   "height": 720,
